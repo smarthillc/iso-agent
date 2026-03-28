@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ISO Agent</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body { background: #0a0a0f; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+        .card { background: #12121a; border: 1px solid #1e1e2e; }
+        .card:hover { border-color: #3b82f6; }
+        .stat-card { background: linear-gradient(135deg, #12121a 0%, #1a1a2e 100%); }
+        .score-high { color: #22c55e; }
+        .score-mid { color: #eab308; }
+        .score-low { color: #94a3b8; }
+        .profit-pos { color: #22c55e; }
+        .profit-neg { color: #ef4444; }
+        .badge { font-size: 0.65rem; padding: 2px 8px; border-radius: 9999px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+        .badge-new { background: #1e3a5f; color: #60a5fa; }
+        .badge-saved { background: #1a3a2a; color: #4ade80; }
+        .badge-contacted { background: #3a2a1a; color: #fbbf24; }
+        .badge-passed { background: #2a1a1a; color: #94a3b8; }
+        .badge-urgent { background: #3a1a1a; color: #f87171; }
+        .btn { transition: all 0.15s; cursor: pointer; }
+        .btn:hover { transform: translateY(-1px); }
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .panel { max-height: 0; overflow: hidden; transition: max-height 0.3s ease; }
+        .panel.open { max-height: 2000px; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0a0a0f; }
+        ::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 4px; }
+
+        /* Chat styles */
+        .chat-container { background: #0d0d14; border: 1px solid #1e1e2e; border-radius: 12px; overflow: hidden; }
+        .chat-messages { max-height: 500px; overflow-y: auto; padding: 16px; }
+        .chat-msg { margin-bottom: 12px; }
+        .chat-msg-user { text-align: right; }
+        .chat-msg-user .chat-bubble { background: #1e3a5f; color: #e2e8f0; display: inline-block; text-align: left; }
+        .chat-msg-agent .chat-bubble { background: #1a1a2e; color: #e2e8f0; }
+        .chat-bubble { padding: 10px 14px; border-radius: 10px; max-width: 90%; font-size: 13px; line-height: 1.6; }
+        .chat-bubble a { color: #60a5fa; text-decoration: underline; }
+        .chat-bubble strong { color: #f0f0f0; }
+        .chat-bubble code { background: #0a0a14; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+        .chat-bubble table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 12px; }
+        .chat-bubble th, .chat-bubble td { border: 1px solid #2a2a3e; padding: 4px 8px; text-align: left; }
+        .chat-bubble th { background: #12121a; }
+        .chat-bubble ul, .chat-bubble ol { padding-left: 18px; margin: 4px 0; }
+        .chat-bubble li { margin: 2px 0; }
+        .chat-bubble h1,.chat-bubble h2,.chat-bubble h3 { color: #f0f0f0; margin: 8px 0 4px; font-size: 14px; }
+        .chat-input-row { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #1e1e2e; background: #0a0a0f; }
+        .chat-input { flex: 1; background: #12121a; border: 1px solid #2a2a3e; border-radius: 8px; padding: 8px 12px; color: #e2e8f0; font-size: 13px; outline: none; }
+        .chat-input:focus { border-color: #3b82f6; }
+        .chat-send { background: #3b82f6; border: none; border-radius: 8px; padding: 8px 16px; color: white; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .chat-send:hover { background: #2563eb; }
+        .chat-send:disabled { opacity: 0.5; cursor: not-allowed; }
+        .typing-indicator { display: inline-flex; gap: 4px; padding: 8px 14px; }
+        .typing-dot { width: 6px; height: 6px; border-radius: 50%; background: #4a4a6a; animation: typing 1.4s infinite; }
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing { 0%,60%,100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+    </style>
+</head>
+<body class="min-h-screen">
+    <div class="max-w-7xl mx-auto px-4 py-6">
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-8">
+            <div>
+                <h1 class="text-2xl font-bold text-white">ISO Agent</h1>
+                <p class="text-sm text-slate-500 mt-1">Demand-driven deal finder</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <span id="scan-status" class="text-xs text-slate-500"></span>
+                <button onclick="triggerScan()" id="scan-btn"
+                    class="btn bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg">
+                    Scan Now
+                </button>
+            </div>
+        </div>
+
+        <!-- Stats Row -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+            <div class="stat-card rounded-lg p-4 border border-slate-800">
+                <div class="text-xs text-slate-500 uppercase tracking-wide">Total Found</div>
+                <div id="stat-total" class="text-2xl font-bold text-white mt-1">-</div>
+            </div>
+            <div class="stat-card rounded-lg p-4 border border-slate-800">
+                <div class="text-xs text-slate-500 uppercase tracking-wide">New Today</div>
+                <div id="stat-today" class="text-2xl font-bold text-blue-400 mt-1">-</div>
+            </div>
+            <div class="stat-card rounded-lg p-4 border border-slate-800">
+                <div class="text-xs text-slate-500 uppercase tracking-wide">Top Score</div>
+                <div id="stat-top-score" class="text-2xl font-bold text-green-400 mt-1">-</div>
+            </div>
+            <div class="stat-card rounded-lg p-4 border border-slate-800">
+                <div class="text-xs text-slate-500 uppercase tracking-wide">Avg Budget</div>
+                <div id="stat-avg-budget" class="text-2xl font-bold text-yellow-400 mt-1">-</div>
+            </div>
+            <div class="stat-card rounded-lg p-4 border border-slate-800">
+                <div class="text-xs text-slate-500 uppercase tracking-wide">Categories</div>
+                <div id="stat-categories" class="text-2xl font-bold text-purple-400 mt-1">-</div>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+            <select id="filter-category" onchange="loadOpportunities()"
+                class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-blue-500">
+                <option value="all">All Categories</option>
+                <option value="PC Hardware">PC Hardware</option>
+                <option value="Keyboards">Keyboards</option>
+                <option value="Watches">Watches</option>
+                <option value="Cameras">Cameras</option>
+                <option value="Audio">Audio</option>
+                <option value="Knives">Knives</option>
+                <option value="Sneakers">Sneakers</option>
+                <option value="Games">Games</option>
+                <option value="Homelab">Homelab</option>
+                <option value="Apple">Apple</option>
+            </select>
+            <select id="filter-status" onchange="loadOpportunities()"
+                class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-blue-500">
+                <option value="all">All Status</option>
+                <option value="new">New</option>
+                <option value="saved">Saved</option>
+                <option value="contacted">Contacted</option>
+                <option value="passed">Passed</option>
+            </select>
+            <input id="filter-min-score" type="number" placeholder="Min score" min="0" max="100" value="0"
+                onchange="loadOpportunities()"
+                class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 w-28 focus:outline-none focus:border-blue-500">
+            <div class="ml-auto text-xs text-slate-600" id="result-count"></div>
+        </div>
+
+        <!-- Opportunities List -->
+        <div id="opportunities" class="space-y-2">
+            <div class="text-center text-slate-600 py-20">Loading...</div>
+        </div>
+    </div>
+
+    <script>
+    let opportunities = [];
+    // Per-opportunity chat histories: { oppId: [{role, content}, ...] }
+    const chatHistories = {};
+
+    function timeAgo(utc) {
+        const now = Date.now() / 1000;
+        const diff = now - utc;
+        if (diff < 60) return 'just now';
+        if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+        if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+        return Math.floor(diff / 86400) + 'd ago';
+    }
+
+    function scoreClass(s) {
+        if (s >= 60) return 'score-high';
+        if (s >= 35) return 'score-mid';
+        return 'score-low';
+    }
+
+    function formatBudget(low, high) {
+        if (!low && !high) return '<span class="text-slate-600">no budget</span>';
+        if (low && high && low !== high) return `$${low.toLocaleString()} - $${high.toLocaleString()}`;
+        return `$${(low || high).toLocaleString()}`;
+    }
+
+    function escHtml(str) {
+        if (!str) return '';
+        return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderMd(text) {
+        try { return marked.parse(text); }
+        catch(e) { return escHtml(text); }
+    }
+
+    function togglePanel(id) {
+        document.getElementById(id).classList.toggle('open');
+    }
+
+    // ===================== OPPORTUNITY CARD =====================
+    function renderOpportunity(opp) {
+        const budgetHtml = formatBudget(opp.budget_low, opp.budget_high);
+        const urgentBadge = opp.urgency === 'high' ? ' <span class="badge badge-urgent">urgent</span>' : '';
+        const statusBadge = `<span class="badge badge-${opp.status}">${opp.status}</span>`;
+
+        let profitHtml = '';
+        if (opp.source_price) {
+            const sell = opp.budget_high || opp.budget_low || 0;
+            const est = sell - opp.source_price;
+            const cls = est > 0 ? 'profit-pos' : 'profit-neg';
+            profitHtml = `<span class="text-xs ${cls} font-semibold">Est. ~$${Math.round(est)} profit</span>`;
+        }
+
+        return `
+        <div class="card rounded-lg p-4 transition-all" id="opp-${opp.id}">
+            <div class="flex items-start gap-4">
+                <div class="text-center flex-shrink-0 w-14">
+                    <div class="text-2xl font-bold ${scoreClass(opp.score)}">${opp.score}</div>
+                    <div class="text-[10px] text-slate-600 uppercase">score</div>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-xs font-medium text-blue-400">r/${opp.subreddit}</span>
+                        <span class="text-xs text-slate-600">${opp.category}</span>
+                        ${statusBadge}${urgentBadge}
+                        ${opp.location ? `<span class="text-xs text-slate-500">${opp.location}</span>` : ''}
+                        ${profitHtml}
+                        <span class="text-xs text-slate-600 ml-auto">${timeAgo(opp.created_utc)}</span>
+                    </div>
+
+                    <h3 class="text-sm font-semibold text-white mt-1.5 cursor-pointer hover:text-blue-400"
+                        onclick="togglePanel('body-${opp.id}')">${escHtml(opp.item_name)}</h3>
+
+                    <div class="flex items-center gap-4 mt-2">
+                        <span class="text-sm">${budgetHtml}</span>
+                        <span class="text-xs text-slate-600">${opp.num_comments} comments</span>
+                    </div>
+
+                    <!-- Expandable post body -->
+                    <div class="panel mt-2 text-xs text-slate-400 leading-relaxed" id="body-${opp.id}">
+                        <div class="bg-slate-900/50 rounded p-3 mt-1">${escHtml(opp.body).substring(0, 500)}${opp.body && opp.body.length > 500 ? '...' : ''}</div>
+                    </div>
+
+                    <!-- Actions -->
+                    <div class="flex items-center gap-2 mt-3 flex-wrap">
+                        <a href="${opp.url}" target="_blank"
+                            class="btn text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-md">
+                            View Post
+                        </a>
+                        <button onclick="openChat(${opp.id})"
+                            class="btn text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-md font-semibold">
+                            Source It
+                        </button>
+                        ${opp.ebay_search_url ? `<a href="${opp.ebay_search_url}" target="_blank"
+                            class="btn text-xs bg-slate-800 hover:bg-slate-700 text-yellow-400 px-3 py-1.5 rounded-md inline-block">
+                            eBay Sold
+                        </a>` : ''}
+                        <button onclick="setStatus(${opp.id}, 'saved')"
+                            class="btn text-xs bg-slate-800 hover:bg-green-900 text-green-400 px-3 py-1.5 rounded-md">Save</button>
+                        <button onclick="setStatus(${opp.id}, 'contacted')"
+                            class="btn text-xs bg-slate-800 hover:bg-yellow-900 text-yellow-400 px-3 py-1.5 rounded-md">Contacted</button>
+                        <button onclick="setStatus(${opp.id}, 'passed')"
+                            class="btn text-xs bg-slate-800 hover:bg-slate-700 text-slate-500 px-3 py-1.5 rounded-md">Pass</button>
+                    </div>
+
+                    <!-- Chat Panel -->
+                    <div class="panel mt-3" id="chat-panel-${opp.id}">
+                        <div class="chat-container">
+                            <div class="flex items-center justify-between px-4 py-2 border-b border-slate-800">
+                                <span class="text-xs font-semibold text-indigo-400">Sourcing Agent</span>
+                                <button onclick="togglePanel('chat-panel-${opp.id}')" class="text-xs text-slate-600 hover:text-slate-400">close</button>
+                            </div>
+                            <div class="chat-messages" id="chat-msgs-${opp.id}"></div>
+                            <div class="chat-input-row">
+                                <input type="text" class="chat-input" id="chat-input-${opp.id}"
+                                    placeholder="Ask about sourcing, pricing, alternatives..."
+                                    onkeydown="if(event.key==='Enter')sendChat(${opp.id})">
+                                <button class="chat-send" id="chat-send-${opp.id}" onclick="sendChat(${opp.id})">Send</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    // ===================== CHAT =====================
+    function addChatMessage(id, role, content, showActions = false) {
+        const container = document.getElementById('chat-msgs-' + id);
+        const div = document.createElement('div');
+        div.className = 'chat-msg chat-msg-' + role;
+        const bubble = document.createElement('div');
+        bubble.className = 'chat-bubble';
+        if (role === 'agent') {
+            bubble.innerHTML = renderMd(content);
+        } else {
+            bubble.textContent = content;
+        }
+        div.appendChild(bubble);
+
+        // Add action buttons after agent responses
+        if (role === 'agent' && showActions) {
+            const actions = document.createElement('div');
+            actions.style.cssText = 'margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;';
+            actions.innerHTML = `
+                <button onclick="buyFromSource(${id})"
+                    class="btn text-xs font-semibold px-4 py-2 rounded-lg" style="background:#059669;color:white;">
+                    Buy from Source
+                </button>
+                <button onclick="createLandingPage(${id})" id="lp-btn-${id}"
+                    class="btn text-xs font-semibold px-4 py-2 rounded-lg" style="background:#7c3aed;color:white;">
+                    Create Landing Page
+                </button>
+            `;
+            div.appendChild(actions);
+        }
+
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function showTyping(id) {
+        const container = document.getElementById('chat-msgs-' + id);
+        const div = document.createElement('div');
+        div.className = 'chat-msg chat-msg-agent';
+        div.id = 'typing-' + id;
+        div.innerHTML = '<div class="typing-indicator"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div>';
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function hideTyping(id) {
+        const el = document.getElementById('typing-' + id);
+        if (el) el.remove();
+    }
+
+    async function openChat(id) {
+        const panel = document.getElementById('chat-panel-' + id);
+
+        if (panel.classList.contains('open')) {
+            panel.classList.remove('open');
+            return;
+        }
+
+        panel.classList.add('open');
+
+        // Already loaded in this session
+        if (chatHistories[id] && chatHistories[id].length > 0) return;
+
+        // Try loading cached history from DB
+        try {
+            const histResp = await fetch(`/api/opportunities/${id}/chat-history`);
+            const cached = await histResp.json();
+
+            if (cached.length > 0) {
+                // Restore cached messages
+                chatHistories[id] = cached;
+                const lastAgentIdx = cached.map((m,i) => m.role === 'assistant' ? i : -1).filter(i => i >= 0).pop();
+                cached.forEach((msg, idx) => {
+                    const isLastAgent = idx === lastAgentIdx;
+                    if (msg.role === 'user') {
+                        addChatMessage(id, 'user', msg.content);
+                    } else {
+                        addChatMessage(id, 'agent', msg.content, isLastAgent);
+                    }
+                });
+                return;
+            }
+        } catch(e) { /* fall through to fresh search */ }
+
+        // No cached history - start fresh sourcing search
+        chatHistories[id] = [];
+        const opp = opportunities.find(o => o.id === id);
+        const initMsg = `Find me the best deal on: ${opp.item_name}`;
+
+        addChatMessage(id, 'user', initMsg);
+        chatHistories[id].push({role: 'user', content: initMsg});
+        showTyping(id);
+
+        const sendBtn = document.getElementById('chat-send-' + id);
+        const input = document.getElementById('chat-input-' + id);
+        sendBtn.disabled = true;
+        input.disabled = true;
+
+        try {
+            const resp = await fetch('/api/chat', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ opp_id: id, messages: chatHistories[id] })
+            });
+            const data = await resp.json();
+            hideTyping(id);
+
+            if (data.error) {
+                addChatMessage(id, 'agent', `Error: ${data.error}`);
+            } else {
+                addChatMessage(id, 'agent', data.response, true);
+                chatHistories[id].push({role: 'assistant', content: data.response});
+            }
+        } catch(e) {
+            hideTyping(id);
+            addChatMessage(id, 'agent', 'Connection error. Is the server running?');
+        } finally {
+            sendBtn.disabled = false;
+            input.disabled = false;
+            input.focus();
+        }
+    }
+
+    async function buyFromSource(id) {
+        // Ask agent for the direct purchase link
+        const msg = "Give me the direct purchase link for the best recommended source. Just the URL I can click to buy it right now.";
+        addChatMessage(id, 'user', msg);
+        chatHistories[id].push({role: 'user', content: msg});
+        showTyping(id);
+
+        const sendBtn = document.getElementById('chat-send-' + id);
+        const input = document.getElementById('chat-input-' + id);
+        sendBtn.disabled = true;
+        input.disabled = true;
+
+        try {
+            const resp = await fetch('/api/chat', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ opp_id: id, messages: chatHistories[id] })
+            });
+            const data = await resp.json();
+            hideTyping(id);
+            if (data.error) {
+                addChatMessage(id, 'agent', `Error: ${data.error}`);
+            } else {
+                addChatMessage(id, 'agent', data.response);
+                chatHistories[id].push({role: 'assistant', content: data.response});
+            }
+        } catch(e) {
+            hideTyping(id);
+            addChatMessage(id, 'agent', 'Connection error.');
+        } finally {
+            sendBtn.disabled = false;
+            input.disabled = false;
+        }
+    }
+
+    async function createLandingPage(id) {
+        const btn = document.getElementById('lp-btn-' + id);
+        btn.textContent = 'Generating...';
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+
+        try {
+            const resp = await fetch(`/api/opportunities/${id}/landing-page`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ chat_history: chatHistories[id] || [] })
+            });
+            const data = await resp.json();
+
+            if (data.error) {
+                addChatMessage(id, 'agent', `Could not generate page: ${data.error}`);
+                btn.textContent = 'Create Landing Page';
+            } else {
+                const pageUrl = window.location.origin + data.url;
+                addChatMessage(id, 'agent',
+                    `Landing page created!\n\n[Open Landing Page](${data.url})\n\nCopy this link to share: \`${pageUrl}\``);
+                window.open(data.url, '_blank');
+                btn.textContent = 'Page Created';
+                btn.style.background = '#059669';
+            }
+        } catch(e) {
+            addChatMessage(id, 'agent', 'Error generating page.');
+            btn.textContent = 'Create Landing Page';
+        } finally {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+        }
+    }
+
+    async function sendChat(id) {
+        const input = document.getElementById('chat-input-' + id);
+        const sendBtn = document.getElementById('chat-send-' + id);
+        const msg = input.value.trim();
+        if (!msg) return;
+
+        input.value = '';
+        addChatMessage(id, 'user', msg);
+        chatHistories[id].push({role: 'user', content: msg});
+        showTyping(id);
+        sendBtn.disabled = true;
+        input.disabled = true;
+
+        try {
+            const resp = await fetch('/api/chat', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ opp_id: id, messages: chatHistories[id] })
+            });
+            const data = await resp.json();
+            hideTyping(id);
+
+            if (data.error) {
+                addChatMessage(id, 'agent', `Error: ${data.error}`);
+            } else {
+                addChatMessage(id, 'agent', data.response);
+                chatHistories[id].push({role: 'assistant', content: data.response});
+            }
+        } catch(e) {
+            hideTyping(id);
+            addChatMessage(id, 'agent', 'Connection error.');
+        } finally {
+            sendBtn.disabled = false;
+            input.disabled = false;
+            input.focus();
+        }
+    }
+
+    // ===================== STATUS / SCAN / STATS =====================
+    async function setStatus(id, status) {
+        await fetch(`/api/opportunities/${id}/status`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({status})
+        });
+        const opp = opportunities.find(o => o.id === id);
+        if (opp) {
+            opp.status = status;
+            const el = document.getElementById('opp-' + id);
+            if (el) el.outerHTML = renderOpportunity(opp);
+        }
+    }
+
+    async function loadOpportunities() {
+        const category = document.getElementById('filter-category').value;
+        const status = document.getElementById('filter-status').value;
+        const minScore = document.getElementById('filter-min-score').value || 0;
+
+        const params = new URLSearchParams({category, status, min_score: minScore});
+        const resp = await fetch('/api/opportunities?' + params);
+        opportunities = await resp.json();
+
+        const container = document.getElementById('opportunities');
+        if (opportunities.length === 0) {
+            container.innerHTML = '<div class="text-center text-slate-600 py-20">No opportunities found. Hit "Scan Now" to start.</div>';
+        } else {
+            container.innerHTML = opportunities.map(renderOpportunity).join('');
+        }
+        document.getElementById('result-count').textContent = `${opportunities.length} results`;
+    }
+
+    async function loadStats() {
+        const resp = await fetch('/api/stats');
+        const s = await resp.json();
+        document.getElementById('stat-total').textContent = s.total || 0;
+        document.getElementById('stat-today').textContent = s.today || 0;
+        document.getElementById('stat-top-score').textContent = s.top_score || 0;
+        document.getElementById('stat-avg-budget').textContent = s.avg_budget ? '$' + Math.round(s.avg_budget).toLocaleString() : '-';
+        document.getElementById('stat-categories').textContent = Object.keys(s.by_category || {}).length;
+
+        const scanStatus = document.getElementById('scan-status');
+        if (s.scan_running) {
+            scanStatus.innerHTML = '<span class="pulse text-blue-400">Scanning...</span>';
+        } else if (s.last_scan) {
+            const ago = timeAgo(new Date(s.last_scan.completed_at).getTime() / 1000);
+            scanStatus.textContent = `Last scan: ${ago}`;
+        }
+    }
+
+    async function triggerScan() {
+        const btn = document.getElementById('scan-btn');
+        btn.disabled = true;
+        btn.textContent = 'Scanning...';
+        btn.classList.add('opacity-50');
+        try {
+            const resp = await fetch('/api/scan', {method: 'POST'});
+            const result = await resp.json();
+            btn.textContent = `Found ${result.posts_found} (${result.new_posts} new)`;
+            await loadOpportunities();
+            await loadStats();
+        } catch (e) {
+            btn.textContent = 'Error - retry';
+        } finally {
+            btn.disabled = false;
+            btn.classList.remove('opacity-50');
+            setTimeout(() => { btn.textContent = 'Scan Now'; }, 3000);
+        }
+    }
+
+    // Initial load
+    loadOpportunities();
+    loadStats();
+    setInterval(() => { loadOpportunities(); loadStats(); }, 300000);
+    </script>
+</body>
+</html>
